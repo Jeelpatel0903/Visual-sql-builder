@@ -24,8 +24,8 @@
     "dist:signed": "node scripts/build-release.mjs --signed"
   },
   "devDependencies": {
-    "@playwright/test": "1.61.1",
-    "electron": "43.1.1",
+    "@playwright/test": "1.63.0",
+    "electron": "44.4.5",
     "electron-builder": "26.15.3",
     "png-to-ico": "3.0.2",
     "sharp": "0.35.5"
