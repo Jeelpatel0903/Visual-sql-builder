@@ -1,0 +1,260 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend and API contract
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+      SQLITE_PATH: ${{ runner.temp }}/visual-sql-builder-ci.db
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install pinned backend and test dependencies
+        working-directory: backend
+        run: python -m pip install --disable-pip-version-check -r test-requirements.txt
+      - name: Verify dependency consistency
+        working-directory: backend
+        run: python -m pip check
+      - name: Run backend tests with branch coverage
+        working-directory: backend
+        env:
+          RUN_SCHEMA_EXPLORER_PERF: "1"
+        run: >-
+          python -m pytest -q -W error::ResourceWarning
+          --ignore=tests/test_schema_explorer_sqlserver_integration.py
+          --ignore=tests/test_query_parameters_sqlserver_integration.py
+          --ignore=tests/test_query_accuracy_sqlserver_integration.py
+          --cov=.
+          --cov-branch
+          --cov-report=xml:coverage.xml
+      - name: Enforce backend coverage non-regression
+        working-directory: backend
+        run: python scripts/check_coverage_thresholds.py coverage.xml --minimum-line 59.3 --minimum-branch 38
+      - name: Upload backend coverage evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          if-no-files-found: error
+      - name: Reject legacy product references
+        working-directory: backend
+        run: python scripts/check_product_references.py
+      - name: Verify reviewed OpenAPI contract
+        working-directory: backend
+        run: python scripts/check_api_contract.py
+
+  frontend:
+    name: Frontend quality and production build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Reject moderate-or-higher runtime dependency findings
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=moderate
+      - name: Type-check
+        working-directory: frontend
+        run: npx tsc --noEmit
+      - name: Lint with zero warnings
+        working-directory: frontend
+        run: npm run lint
+      - name: Run frontend tests with coverage gates
+        working-directory: frontend
+        run: npm run test:coverage
+      - name: Upload frontend coverage evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: error
+      - name: Install Playwright Chrome
+        working-directory: frontend
+        run: npx playwright install chrome
+      - name: Run browser end-to-end tests
+        working-directory: frontend
+        env:
+          RUN_GLOBAL_NAVIGATION_PERF: "1"
+          RUN_SCHEMA_EXPLORER_PERF: "1"
+        run: npm run test:e2e
+      - name: Build optimized frontend
+        working-directory: frontend
+        run: npm run build
+
+  sqlserver-integration:
+    name: SQL Server 2022 provider integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Start and seed the disposable SQL Server fixture
+        run: |
+          docker compose -p vsb-schema -f integration/schema-explorer/docker-compose.yml up -d --wait sqlserver
+          docker compose -p vsb-schema -f integration/schema-explorer/docker-compose.yml run --rm seed
+      - name: Build the production backend image
+        run: docker build --tag visual-sql-builder-backend-ci backend
+      - name: Run live provider, parameters, and exact-accuracy ground-truth tests
+        run: >-
+          docker run --rm
+          --network vsb-schema_default
+          --env ENCRYPTION_KEY=MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+          --env "SCHEMA_EXPLORER_INTEGRATION_CONNECTION_STRING=DRIVER={ODBC Driver 18 for SQL Server};SERVER=sqlserver,1433;DATABASE=SchemaExplorerFixture;UID=sa;PWD=SchemaExplorer_Test!2026;Encrypt=yes;TrustServerCertificate=yes"
+          --env "SCHEMA_EXPLORER_LIMITED_CONNECTION_STRING=DRIVER={ODBC Driver 18 for SQL Server};SERVER=sqlserver,1433;DATABASE=SchemaExplorerFixture;UID=explorer_limited;PWD=Explorer_Limited!2026;Encrypt=yes;TrustServerCertificate=yes"
+          visual-sql-builder-backend-ci
+          python -m pytest
+          tests/test_schema_explorer_sqlserver_integration.py
+          tests/test_query_parameters_sqlserver_integration.py
+          tests/test_query_accuracy_sqlserver_integration.py
+          -q
+      - name: Remove disposable SQL Server resources
+        if: always()
+        run: docker compose -p vsb-schema -f integration/schema-explorer/docker-compose.yml down --volumes --remove-orphans
+
+  parser:
+    name: ScriptDOM parser
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - name: Test parser in Release mode
+        run: >-
+          dotnet test tsql-parser.tests/TsqlParserService.Tests.csproj
+          --configuration Release
+          /p:CollectCoverage=true
+          /p:CoverletOutput=TestResults/coverage/
+          /p:CoverletOutputFormat=cobertura
+          /p:Threshold=63
+          /p:ThresholdType=line%2cbranch%2cmethod
+      - name: Upload parser coverage evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: parser-coverage
+          path: tsql-parser.tests/TestResults/coverage/coverage.cobertura.xml
+          if-no-files-found: error
+
+  desktop:
+    name: Windows desktop runtime
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install locked desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Reject moderate-or-higher runtime dependency findings
+        working-directory: desktop
+        run: npm audit --omit=dev --audit-level=moderate
+      - name: Run desktop runtime tests
+        working-directory: desktop
+        run: npm run test:coverage
+
+  packaged-desktop:
+    name: Packaged Windows desktop smoke
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - name: Prepare backend build environment
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/Scripts/python.exe -m pip install --disable-pip-version-check -r backend/requirements.txt
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install locked desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Build unsigned internal validation artifacts
+        working-directory: desktop
+        run: npm run dist:dev
+      - name: Run packaged Electron end-to-end suite
+        working-directory: desktop
+        env:
+          VSB_E2E_PACKAGED: "true"
+        run: npm run test:e2e
+      - name: Revalidate internal release manifest and hashes
+        working-directory: desktop
+        run: npm run release:validate
+      - name: Upload internal validation artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-sql-builder-internal-rc
+          path: |
+            desktop/release/*-UNSIGNED.exe
+            desktop/release/SHA256SUMS.txt
+            desktop/release/release-manifest.json
+            desktop/release/visual-sql-builder.cdx.json
+          if-no-files-found: error
+          retention-days: 7

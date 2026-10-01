@@ -1,0 +1,6 @@
+# Reproducible test and coverage toolchain. Runtime dependencies stay in
+# requirements.txt so production images do not carry test-only packages.
+-r requirements.txt
+pytest==9.1.1
+coverage==7.15.3
+pytest-cov==7.1.0

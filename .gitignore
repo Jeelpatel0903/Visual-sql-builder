@@ -1,0 +1,52 @@
+# Python
+backend/.venv/
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+
+# Secrets & local data
+backend/.env
+frontend/.env.local
+.env
+*.db
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# Windows desktop build outputs and downloaded prerequisites
+desktop/node_modules/
+desktop/.runtime/
+desktop/.cache/
+desktop/release/
+desktop/test-results/
+desktop/playwright-report/
+desktop/build/generated-icons/
+desktop/build/icon.ico
+desktop/build/icon.png
+/artifacts/
+tsql-parser/bin/
+tsql-parser/obj/
+tsql-parser.tests/bin/
+tsql-parser.tests/obj/
+
+# Misc
+.DS_Store
+*.log
+
+desktop/prerequisite-helper/bin/
+desktop/prerequisite-helper/obj/
+desktop/release-*/
+
+# Test and coverage reports (generated; contain local machine paths)
+.coverage
+coverage.xml
+coverage.json
+**/TestResults/
+
+# Local tool folders
+.agents/
+
+# Planning documents kept outside the repository
+Visual_SQL_Builder_Blueprint*.pdf

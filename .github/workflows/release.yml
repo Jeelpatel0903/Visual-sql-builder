@@ -1,0 +1,169 @@
+name: Signed Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_percentage:
+        description: Signed update rollout percentage
+        required: true
+        type: choice
+        options: ["5", "25", "100"]
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  signed-windows:
+    name: Build, test, and verify signed Windows artifacts
+    runs-on: windows-latest
+    timeout-minutes: 90
+    environment: production-release
+    env:
+      ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+      SQLITE_PATH: ${{ runner.temp }}/visual-sql-builder-release.db
+      VSB_AZURE_SIGN_ENDPOINT: ${{ secrets.VSB_AZURE_SIGN_ENDPOINT }}
+      VSB_AZURE_SIGN_ACCOUNT: ${{ secrets.VSB_AZURE_SIGN_ACCOUNT }}
+      VSB_AZURE_SIGN_PROFILE: ${{ secrets.VSB_AZURE_SIGN_PROFILE }}
+      VSB_AZURE_SIGN_PUBLISHER: ${{ secrets.VSB_AZURE_SIGN_PUBLISHER }}
+      VSB_UPDATE_FEED_URL: ${{ secrets.VSB_UPDATE_FEED_URL }}
+      VSB_UPDATE_ALLOWED_HOSTS: ${{ secrets.VSB_UPDATE_ALLOWED_HOSTS }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      VSB_CLIENT_SQL_CONNECTION_STRING: ${{ secrets.VSB_CLIENT_SQL_CONNECTION_STRING }}
+      VSB_CLIENT_SQL_LIMITED_CONNECTION_STRING: ${{ secrets.VSB_CLIENT_SQL_LIMITED_CONNECTION_STRING }}
+      VSB_WIN10_VM_EVIDENCE: ${{ vars.VSB_WIN10_VM_EVIDENCE }}
+      VSB_WIN11_VM_EVIDENCE: ${{ vars.VSB_WIN11_VM_EVIDENCE }}
+      VSB_SOAK_8H_EVIDENCE: ${{ vars.VSB_SOAK_8H_EVIDENCE }}
+      VSB_SOAK_24H_EVIDENCE: ${{ vars.VSB_SOAK_24H_EVIDENCE }}
+      VSB_ROLLBACK_EVIDENCE: ${{ vars.VSB_ROLLBACK_EVIDENCE }}
+      VSB_ACCESSIBILITY_EVIDENCE: ${{ vars.VSB_ACCESSIBILITY_EVIDENCE }}
+      VSB_SECURITY_GATE_EVIDENCE: ${{ vars.VSB_SECURITY_GATE_EVIDENCE }}
+      VSB_DEFECT_GATE_EVIDENCE: ${{ vars.VSB_DEFECT_GATE_EVIDENCE }}
+      VSB_CANARY_OWNER: ${{ vars.VSB_CANARY_OWNER }}
+      VSB_MONITORING_OWNER: ${{ vars.VSB_MONITORING_OWNER }}
+      VSB_ROLLBACK_OWNER: ${{ vars.VSB_ROLLBACK_OWNER }}
+      VSB_UPDATE_STAGING_PERCENTAGE: ${{ inputs.staging_percentage }}
+    steps:
+      - name: Check out reviewed source without persisted credentials
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require an immutable v1.2.3 tag
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -ne "tag" -or "${{ github.ref_name }}" -ne "v1.2.3") {
+            throw "Signed v1.2.3 must be built from the immutable v1.2.3 tag."
+          }
+      - name: Require complete external promotion evidence
+        shell: pwsh
+        run: |
+          $required = @(
+            'VSB_AZURE_SIGN_ENDPOINT', 'VSB_AZURE_SIGN_ACCOUNT',
+            'VSB_AZURE_SIGN_PROFILE', 'VSB_AZURE_SIGN_PUBLISHER',
+            'VSB_UPDATE_FEED_URL', 'VSB_UPDATE_ALLOWED_HOSTS',
+            'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET',
+            'VSB_CLIENT_SQL_CONNECTION_STRING', 'VSB_CLIENT_SQL_LIMITED_CONNECTION_STRING',
+            'VSB_WIN10_VM_EVIDENCE', 'VSB_WIN11_VM_EVIDENCE',
+            'VSB_SOAK_8H_EVIDENCE', 'VSB_SOAK_24H_EVIDENCE',
+            'VSB_ROLLBACK_EVIDENCE', 'VSB_ACCESSIBILITY_EVIDENCE',
+            'VSB_SECURITY_GATE_EVIDENCE', 'VSB_DEFECT_GATE_EVIDENCE',
+            'VSB_CANARY_OWNER', 'VSB_MONITORING_OWNER', 'VSB_ROLLBACK_OWNER'
+          )
+          $missing = $required | Where-Object { -not (Get-Item -Path "Env:$_" -ErrorAction SilentlyContinue).Value }
+          if ($missing) {
+            throw "Signed production promotion is blocked; missing gate inputs: $($missing -join ', ')"
+          }
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - name: Prepare locked build dependencies
+        shell: pwsh
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/Scripts/python.exe -m pip install --disable-pip-version-check -r backend/test-requirements.txt
+          npm ci --prefix frontend
+          npm ci --prefix desktop
+      - name: Re-run dependency, secret, and contract security gates
+        shell: pwsh
+        run: |
+          backend/.venv/Scripts/python.exe -m pip check
+          backend/.venv/Scripts/python.exe backend/scripts/check_secrets.py
+          backend/.venv/Scripts/python.exe backend/scripts/check_api_contract.py
+          npm audit --omit=dev --audit-level=moderate --prefix frontend
+          npm audit --omit=dev --audit-level=moderate --prefix desktop
+      - name: Re-run release-critical tests
+        shell: pwsh
+        env:
+          RUN_SCHEMA_EXPLORER_PERF: "1"
+        run: |
+          Push-Location backend
+          .venv/Scripts/python.exe -m pytest -q -W error::ResourceWarning --ignore=tests/test_schema_explorer_sqlserver_integration.py --ignore=tests/test_query_parameters_sqlserver_integration.py --ignore=tests/test_query_accuracy_sqlserver_integration.py
+          Pop-Location
+          npm run test:coverage --prefix frontend
+          dotnet test tsql-parser.tests/TsqlParserService.Tests.csproj --configuration Release
+          npm run test:coverage --prefix desktop
+      - name: Run zero-retry browser acceptance and performance suites
+        working-directory: frontend
+        env:
+          RUN_GLOBAL_NAVIGATION_PERF: "1"
+          RUN_SCHEMA_EXPLORER_PERF: "1"
+        run: |
+          npx playwright install chrome
+          npm run test:e2e
+      - name: Require and test the actual client staging SQL engine
+        shell: pwsh
+        run: |
+          if (-not $env:VSB_CLIENT_SQL_CONNECTION_STRING -or -not $env:VSB_CLIENT_SQL_LIMITED_CONNECTION_STRING) {
+            throw "Client staging SQL connection strings are mandatory for signed promotion."
+          }
+          $env:SCHEMA_EXPLORER_INTEGRATION_CONNECTION_STRING = $env:VSB_CLIENT_SQL_CONNECTION_STRING
+          $env:SCHEMA_EXPLORER_LIMITED_CONNECTION_STRING = $env:VSB_CLIENT_SQL_LIMITED_CONNECTION_STRING
+          Push-Location backend
+          .venv/Scripts/python.exe -m pytest -q tests/test_schema_explorer_sqlserver_integration.py tests/test_query_parameters_sqlserver_integration.py tests/test_query_accuracy_sqlserver_integration.py
+          Pop-Location
+      - name: Build Authenticode-signed Setup and Portable artifacts
+        working-directory: desktop
+        run: npm run dist:signed
+      - name: Run packaged Electron end-to-end suite
+        working-directory: desktop
+        env:
+          VSB_E2E_PACKAGED: "true"
+        run: npm run test:e2e
+      - name: Verify signatures, publisher, manifest, and hashes
+        shell: pwsh
+        run: >-
+          powershell -NoProfile -ExecutionPolicy Bypass
+          -File desktop/scripts/validate-release.ps1
+          -ReleaseDir desktop/release
+          -Signed
+      - name: Upload immutable signed evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-sql-builder-v1.2.3-signed
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.yml
+            desktop/release/*.json
+            desktop/release/SHA256SUMS.txt
+            desktop/release/visual-sql-builder.cdx.json
+          if-no-files-found: error
+          retention-days: 90

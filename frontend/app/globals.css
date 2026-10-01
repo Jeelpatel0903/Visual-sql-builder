@@ -1,0 +1,115 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 40% 99%;
+    --foreground: 222.2 47.4% 11.2%;
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 47.4% 11.2%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222.2 47.4% 11.2%;
+    --primary: 214 95% 50%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 186 74% 94%;
+    --secondary-foreground: 187 90% 22%;
+    --muted: 210 95% 96%;
+    --muted-foreground: 215 22% 34%;
+    --accent: 210 100% 94%;
+    --accent-foreground: 222.2 47.4% 11.2%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 211 68% 84%;
+    --input: 211 68% 84%;
+    --ring: 214 95% 50%;
+    --explorer-fk: 190 95% 32%;
+    --explorer-dependency: 263 72% 50%;
+    --explorer-derived: 32 95% 40%;
+    --explorer-minimap-node: 215 28% 58%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    --background: 222 47% 7%;
+    --foreground: 213 31% 91%;
+    --card: 222 42% 11%;
+    --card-foreground: 213 31% 91%;
+    --popover: 222 42% 11%;
+    --popover-foreground: 213 31% 91%;
+    --primary: 199 89% 48%;
+    --primary-foreground: 222 47% 7%;
+    --secondary: 190 42% 18%;
+    --secondary-foreground: 185 96% 82%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 72%;
+    --accent: 217 38% 19%;
+    --accent-foreground: 213 31% 91%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 217 32% 25%;
+    --input: 217 32% 25%;
+    --ring: 199 89% 48%;
+    --explorer-fk: 188 86% 53%;
+    --explorer-dependency: 258 90% 76%;
+    --explorer-derived: 38 92% 58%;
+    --explorer-minimap-node: 215 25% 35%;
+  }
+}
+
+.sp-profiler-source-cool {
+  background: rgba(14, 165, 233, 0.12);
+  border-bottom: 1px solid rgba(14, 165, 233, 0.45);
+}
+
+.sp-profiler-source-warm {
+  background: rgba(245, 158, 11, 0.2);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.7);
+}
+
+.sp-profiler-source-hot {
+  background: rgba(239, 68, 68, 0.25);
+  border-bottom: 1px solid rgba(239, 68, 68, 0.8);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* React Flow node styling helpers */
+.react-flow__attribution {
+  display: none;
+}
+
+.schema-explorer-flow .react-flow__edge-text {
+  fill: hsl(var(--foreground));
+}
+
+.schema-explorer-flow .react-flow__background pattern circle {
+  fill: hsl(var(--muted-foreground) / 0.35);
+}
+
+.sp-viewer-code {
+  background: #eef6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a5f;
+}
+
+.dark .sp-viewer-code {
+  background: #07111f;
+  border: 1px solid #334155;
+  color: #cbd5e1;
+}
+
+tbody tr:hover {
+  background: rgba(37, 99, 235, 0.07);
+}
+
+.dark tbody tr:hover {
+  background: rgba(56, 189, 248, 0.08);
+}

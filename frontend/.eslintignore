@@ -1,0 +1,8 @@
+.next/
+.next-*/
+coverage/
+node_modules/
+next-env.d.ts
+out/
+playwright-report/
+test-results/

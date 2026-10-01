@@ -1,0 +1,11 @@
+{
+  "siteUrl": "",
+  "installerUrl": "",
+  "portableUrl": "",
+  "release": {
+    "version": "",
+    "date": "",
+    "signed": false,
+    "sha256": ""
+  }
+}

@@ -1,0 +1,19 @@
+[run]
+branch = True
+source = .
+omit =
+    .venv/*
+    tests/*
+    scripts/*
+    desktop_backend.spec
+
+[report]
+show_missing = True
+skip_empty = True
+exclude_also =
+    if TYPE_CHECKING:
+    if __name__ == .__main__.:
+    raise NotImplementedError
+
+[xml]
+output = coverage.xml
