@@ -2,5 +2,5 @@
 # requirements.txt so production images do not carry test-only packages.
 -r requirements.txt
 pytest==9.1.1
-coverage==7.15.3
+coverage==7.16.2
 pytest-cov==7.1.0
