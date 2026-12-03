@@ -24,16 +24,16 @@
     "dist:signed": "node scripts/build-release.mjs --signed"
   },
   "devDependencies": {
-    "@playwright/test": "1.61.1",
-    "electron": "43.1.1",
-    "electron-builder": "26.15.3",
+    "@playwright/test": "1.65.1",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "png-to-ico": "3.0.2",
-    "sharp": "0.35.5"
+    "sharp": "0.35.6"
   },
   "engines": {
     "node": ">=22.12.0"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.11"
   }
 }
